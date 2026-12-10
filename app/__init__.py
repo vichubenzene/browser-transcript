@@ -1,0 +1,1 @@
+"""Quorum — local meeting transcript assistant."""

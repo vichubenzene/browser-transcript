@@ -1,0 +1,16 @@
+# Title: Product sync — billing
+# Date: 2026-03-04
+
+[00:00:18] Priya: Thanks everyone. Today we need a call on the billing database and who owns the launch checklist.
+[00:00:41] Luis: The prototype is on SQLite. It will not survive concurrent invoices. I would rather we move to Postgres before we onboard the first ten customers.
+[00:01:15] Priya: Agreed. We decided to use Postgres for billing. SQLite stays only for local tests.
+[00:01:38] Mei: What about the migration window? Finance wants invoices frozen on Friday afternoon.
+[00:02:02] Luis: I'll migrate the schema and write the rollback note by Thursday.
+[00:02:20] Mei: I will confirm the freeze window with finance by Wednesday.
+[00:02:44] Priya: Action item for Omar: draft the customer email that explains the Friday invoice pause.
+[00:03:05] Omar: I can do that. I'll send the draft to Priya by Thursday noon.
+[00:03:28] Priya: One more decision. We will not offer annual plans in this launch. Monthly only, so support load stays small.
+[00:03:51] Mei: Makes sense. We can revisit annual plans after the first month of invoices.
+[00:04:10] Luis: Anything else on the API? The tax endpoint still returns floats.
+[00:04:26] Priya: Let's go with integer cents in the API. No floats for money.
+[00:04:48] Omar: I'll update the public docs once Luis lands the cents change.

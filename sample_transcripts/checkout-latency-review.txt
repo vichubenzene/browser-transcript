@@ -1,0 +1,14 @@
+# Title: Incident review — checkout latency
+# Date: 2026-03-11
+
+[00:00:10] Anika: We are here to review the checkout latency spike from Monday.
+[00:00:32] Sam: p95 went from 400 milliseconds to about 6 seconds between 14:10 and 14:40 UTC. The graph points at the inventory lock.
+[00:01:02] Anika: Did we decide on a cause?
+[00:01:11] Sam: Yes. We agreed the cause was a missing index on inventory.sku after the Sunday migration. The lock query was scanning the whole table.
+[00:01:40] Anika: Decision: we will add the sku index in production today, and we will require an EXPLAIN check on every migration that touches checkout.
+[00:02:05] Sam: I'll add the index and watch p95 for one hour after it lands.
+[00:02:22] Anika: Priya is not here. Sam, can you tell her the status page note is hers?
+[00:02:31] Sam: I'll ask Priya to publish the status note by end of day.
+[00:02:55] Anika: We also discussed paging. The alert fired 20 minutes late because the threshold was 10 seconds.
+[00:03:12] Sam: Let's go with a 2 second p95 page for checkout. I will update the alert rule today.
+[00:03:30] Anika: Good. No blame in the write-up. The action is the index, the alert, and the migration checklist.
