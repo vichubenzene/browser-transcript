@@ -1,0 +1,91 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Analyze meeting</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,650&family=Outfit:wght@380;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="top">
+    <p class="mark">Analyze meeting</p>
+    <p id="health" class="health">Checking local models…</p>
+  </header>
+  <div class="layout">
+    <div class="work">
+    <main class="panel dossier">
+      <section class="ingest" id="ingest">
+        <div class="panel-head">
+          <h2>Transcript</h2>
+          <div class="seg" role="group" aria-label="Speech engine">
+            <button type="button" data-mode="web" class="on">Web</button>
+            <button type="button" data-mode="zipformer">Zipformer</button>
+            <button type="button" data-mode="whisper">Whisper</button>
+          </div>
+        </div>
+        <p class="hint">
+          Web is the default. Zipformer writes as you speak. Whisper writes after you stop.
+          All three only fill this box. Index the text when you want it searchable.
+        </p>
+        <div class="voice-row">
+          <button type="button" id="mic" class="mic">Start listening</button>
+          <p id="voice-status" class="voice-status" aria-live="polite">Idle</p>
+        </div>
+        <label class="field">
+          <span>Title</span>
+          <input id="title" type="text" maxlength="200" placeholder="Billing sync, 4 March" />
+        </label>
+        <label class="field">
+          <span>Text</span>
+          <textarea id="transcript" rows="7" placeholder="[00:01:12] Priya: We decided to use Postgres."></textarea>
+        </label>
+        <div class="row">
+          <button type="button" id="index-text" class="primary">Index this text</button>
+          <label class="file-btn">
+            Upload .txt
+            <input id="file" type="file" accept=".txt,text/plain" hidden />
+          </label>
+        </div>
+        <details>
+          <summary>Expected file shape</summary>
+          <pre>[00:01:12] Priya: We decided to use Postgres.
+00:02:02 - Luis: I'll migrate the schema by Thursday.
+Mei [00:02:20]: I will confirm the freeze by Wednesday.</pre>
+          <p class="hint">A voice note without clocks is stored as speaker Speaker. Edit the box into the format above before indexing if you want real names and times.</p>
+        </details>
+        <aside class="library">
+          <div class="panel-head">
+            <h2>Meetings</h2>
+            <button type="button" id="load-samples" class="text-btn">Load samples</button>
+          </div>
+          <ul id="meeting-list" class="meeting-list"></ul>
+        </aside>
+      </section>
+      <section id="brief" class="brief">
+        <p class="empty">Select a meeting to see its decisions, action items, and transcript.</p>
+      </section>
+    </main>
+    </div>
+    <section class="panel ask">
+      <div class="panel-head">
+        <h2>Ask</h2>
+      </div>
+      <label class="field light">
+        <span>Scope</span>
+        <select id="scope"></select>
+      </label>
+      <div class="chips" id="chips"></div>
+      <form id="ask-form">
+        <label class="sr" for="question">Question</label>
+        <textarea id="question" rows="3" placeholder="What did we decide about the database?" required></textarea>
+        <button type="submit" class="primary" id="ask-btn">Ask the transcript</button>
+      </form>
+      <div id="thread" class="thread" aria-live="polite"></div>
+    </section>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
