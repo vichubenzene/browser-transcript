@@ -5,6 +5,5 @@ pydantic==2.10.6
 python-multipart==0.0.20
 faster-whisper==1.1.1
 sherpa-onnx==2.0.4
-httpx==0.28.1
 python-dotenv==1.0.1
 pytest==8.3.4

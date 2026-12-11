@@ -16,7 +16,6 @@ from app.config import (
     DATA_DIR,
     MAX_AUDIO_BYTES,
     MAX_TRANSCRIPT_CHARS,
-    OLLAMA_BASE_URL,
     STATIC_DIR,
     WHISPER_LANGUAGE,
     WHISPER_MODEL,
@@ -73,7 +72,6 @@ def create_app(*, data_dir: Path | None = None, seed: bool = True) -> FastAPI:
             "embeddings": "all-MiniLM-L6-v2-onnx",
             "whisper_model": WHISPER_MODEL,
             "asr": "zipformer-en-20m-streaming",
-            "ollama": bool(OLLAMA_BASE_URL),
             "meetings": len(service.list_meetings()),
         }
 

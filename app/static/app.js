@@ -378,7 +378,7 @@ function renderAnswer(question, payload) {
   const note = document.createElement("p");
   note.className = "note";
   note.textContent = payload.grounded
-    ? `Quoted from the transcript · ${payload.phrased_by === "ollama" ? "lead-in phrased by local Ollama" : "lead-in written from the quotes"}`
+    ? "Quoted from the transcript"
     : "No matching lines";
   block.append(note);
   thread.prepend(block);

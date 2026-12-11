@@ -1,21 +1,12 @@
 """Answer questions from retrieved lines. No generative model is required.
 
 Every point returned here is a sentence that occurred in a transcript.
-Optional Ollama phrasing can rewrite the lead-in, and only when that local
-server is configured. The points themselves are never replaced.
 """
 
 from __future__ import annotations
 
-import logging
 import re
 from typing import Any
-
-import httpx
-
-from app.config import OLLAMA_BASE_URL, OLLAMA_MODEL
-
-log = logging.getLogger("quorum.analyst")
 
 ABSTAIN = (
     "I can't answer that from the indexed transcripts. "
@@ -175,13 +166,12 @@ def answer_question(
         )
 
     points = points[:6]
-    phrased = _phrase_with_ollama(question, points)
     return {
-        "answer": phrased or lead,
+        "answer": lead,
         "intent": intent,
         "grounded": True,
         "points": points,
-        "phrased_by": "ollama" if phrased else "extractive",
+        "phrased_by": "extractive",
     }
 
 
@@ -326,30 +316,3 @@ def _abstain(intent: str) -> dict[str, Any]:
     }
 
 
-def _phrase_with_ollama(question: str, points: list[dict[str, Any]]) -> str | None:
-    base = OLLAMA_BASE_URL
-    if not base or not points:
-        return None
-    model = OLLAMA_MODEL
-    lines = "\n".join(
-        f"{point['speaker']} ({point['timestamp']}): {point['text']}" for point in points
-    )
-    prompt = (
-        "You answer questions about a meeting using only the lines below. "
-        "Quote or closely paraphrase those lines. Cite the speaker and timestamp. "
-        "If the lines do not contain the answer, say you cannot tell from the transcript. "
-        "Do not add facts, owners, or dates that are not written in the lines.\n\n"
-        f"Lines:\n{lines}\n\nQuestion: {question}\nAnswer:"
-    )
-    try:
-        response = httpx.post(
-            f"{base}/api/generate",
-            json={"model": model, "prompt": prompt, "stream": False},
-            timeout=60.0,
-        )
-        response.raise_for_status()
-        text = str(response.json().get("response", "")).strip()
-    except Exception as exc:  # network, model missing, bad JSON — fall back
-        log.warning("Ollama phrasing skipped: %s", exc)
-        return None
-    return text or None
