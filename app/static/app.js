@@ -7,6 +7,7 @@ const state = {
   recorder: null,
   chunks: [],
   baseText: "",
+  captureStartedAt: null,
 };
 
 const suggestions = [
@@ -74,6 +75,24 @@ async function toggleMic() {
   else startWebSpeech();
 }
 
+function formatCaptureTs(elapsedMs) {
+  const total = Math.max(0, Math.floor(elapsedMs / 1000));
+  const h = String(Math.floor(total / 3600)).padStart(2, "0");
+  const m = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
+  const s = String(total % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+function beginSpeakerTurn() {
+  if (!box.value.trim()) state.captureStartedAt = null;
+  if (!state.captureStartedAt) state.captureStartedAt = Date.now();
+  const ts = formatCaptureTs(Date.now() - state.captureStartedAt);
+  const line = `[${ts}] Speaker: `;
+  const current = box.value.replace(/\s+$/, "");
+  box.value = current ? `${current}\n${line}` : line;
+  state.baseText = box.value;
+}
+
 function startWebSpeech() {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) {
@@ -84,17 +103,18 @@ function startWebSpeech() {
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.lang = "en-US";
-  state.baseText = box.value.trim();
+  beginSpeakerTurn();
   state.recognition = recognition;
   state.listening = true;
   renderMic();
   recognition.onresult = (event) => {
-    let spoken = "";
+    let spokenBits = "";
     for (let i = 0; i < event.results.length; i += 1) {
-      spoken += event.results[i][0].transcript;
-      if (event.results[i].isFinal) spoken += " ";
+      spokenBits += event.results[i][0].transcript;
+      if (event.results[i].isFinal) spokenBits += " ";
     }
-    box.value = [state.baseText, spoken.trim()].filter(Boolean).join("\n");
+    const spoken = spokenBits.trim();
+    box.value = spoken ? `${state.baseText}${spoken}` : state.baseText;
   };
   recognition.onerror = (event) => {
     const blocked = event.error === "not-allowed" || event.error === "service-not-allowed";
@@ -128,6 +148,7 @@ async function startZipformer() {
     setVoice("Microphone permission blocked.");
     return;
   }
+  beginSpeakerTurn();
   const source = audioCtx.createMediaStreamSource(stream);
   const processor = audioCtx.createScriptProcessor(4096, 1, 1);
   const mute = audioCtx.createGain();
@@ -138,7 +159,6 @@ async function startZipformer() {
 
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(`${proto}://${location.host}/api/transcribe/stream`);
-  state.baseText = box.value.trim();
   state.socket = socket;
   state.listening = true;
   state.zipformerReady = false;
@@ -193,6 +213,7 @@ async function startWhisper() {
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    beginSpeakerTurn();
     const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     state.recorder = recorder;
@@ -228,7 +249,7 @@ async function sendWhisper(blob) {
       setVoice("Whisper returned no words. Try a longer phrase.");
       return;
     }
-    box.value = [box.value.trim(), addition].filter(Boolean).join("\n");
+    box.value = `${state.baseText}${addition}`;
     setVoice("Whisper wrote into the text box. Index it only if you want it searchable.");
   } catch (err) {
     setVoice(err.message);
@@ -237,7 +258,7 @@ async function sendWhisper(blob) {
 
 function paintLive(msg) {
   const live = [msg.committed, msg.partial].filter(Boolean).join(" ").trim();
-  box.value = [state.baseText, live].filter(Boolean).join("\n");
+  box.value = live ? `${state.baseText}${live}` : state.baseText;
 }
 
 function resampleTo16k(input, fromRate) {
@@ -292,6 +313,7 @@ async function indexText() {
   });
   await refresh();
   selectMeeting(meeting.id);
+  state.captureStartedAt = null;
 }
 
 async function uploadFile(event) {
