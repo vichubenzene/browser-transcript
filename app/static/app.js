@@ -539,9 +539,8 @@ async function api(url, options) {
 async function loadHealth() {
   try {
     const health = await api("/api/health");
-    const ollama = health.ollama ? "Ollama phrasing on" : "extractive answers";
     document.querySelector("#health").textContent =
-      `Web default · Zipformer and Whisper local · ${ollama} · ${health.meetings} meetings`;
+      `Web default · Zipformer and Whisper local · extractive answers · ${health.meetings} meetings`;
   } catch (_err) {
     document.querySelector("#health").textContent = "API is not responding.";
   }
