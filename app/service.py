@@ -12,6 +12,7 @@ from typing import Any
 
 from app.analyst import answer_question, classify_intent, content_terms
 from app.config import SAMPLES_DIR
+from app.llm import ChatModel, OllamaClient
 from app.parser import TranscriptFormatError, parse_transcript
 from app.signals import extract_items
 from app.store import MeetingStore
@@ -29,8 +30,9 @@ def slugify(value: str) -> str:
 
 
 class MeetingService:
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, llm: ChatModel | None = None) -> None:
         self.data_dir = data_dir
+        self.llm = llm or OllamaClient()
         self.transcript_dir = data_dir / "transcripts"
         self.transcript_dir.mkdir(parents=True, exist_ok=True)
         self.catalogue_path = data_dir / "meetings.json"
@@ -158,13 +160,9 @@ class MeetingService:
         )
         decisions: list[dict] = []
         actions: list[dict] = []
-        speakers: list[str] = []
         for record in scoped:
             decisions.extend(record.get("decisions") or [])
             actions.extend(record.get("actions") or [])
-            for speaker in record.get("speakers") or []:
-                if speaker not in speakers:
-                    speakers.append(speaker)
         if meeting_id and scoped:
             scope_label = scoped[0]["title"]
         elif scoped:
@@ -182,7 +180,7 @@ class MeetingService:
             actions=actions,
             hits=hits,
             scope_label=scope_label,
-            speakers=speakers,
+            llm=self.llm,
         )
         result["meeting_id"] = meeting_id
         self.stats["asks"] += 1

@@ -9,17 +9,18 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import (
     DATA_DIR,
+    FRONTEND_DIST,
     MAX_AUDIO_BYTES,
     MAX_TRANSCRIPT_CHARS,
-    STATIC_DIR,
     WHISPER_LANGUAGE,
     WHISPER_MODEL,
 )
+from app.llm import ChatModel, LLMError
 from app.parser import TranscriptFormatError
 from app.schemas import AskIn, AskOut, MeetingTextIn
 from app.service import MeetingService
@@ -36,8 +37,14 @@ log = logging.getLogger("quorum.access")
 _AUDIO_SUFFIXES = {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".mp4", ".mpeg", ".mpga"}
 
 
-def create_app(*, data_dir: Path | None = None, seed: bool = True) -> FastAPI:
-    service = MeetingService(data_dir or DATA_DIR)
+def create_app(
+    *,
+    data_dir: Path | None = None,
+    seed: bool = True,
+    llm: ChatModel | None = None,
+    frontend_dir: Path = FRONTEND_DIST,
+) -> FastAPI:
+    service = MeetingService(data_dir or DATA_DIR, llm=llm)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -47,7 +54,7 @@ def create_app(*, data_dir: Path | None = None, seed: bool = True) -> FastAPI:
 
     app = FastAPI(
         title="Analyze meeting",
-        summary="Ask questions about meeting transcripts. Retrieval and speech-to-text run locally.",
+        summary="Ask questions about meeting transcripts. Retrieval, answers and speech-to-text run locally.",
         lifespan=lifespan,
     )
     app.state.service = service
@@ -72,6 +79,7 @@ def create_app(*, data_dir: Path | None = None, seed: bool = True) -> FastAPI:
             "embeddings": "all-MiniLM-L6-v2-onnx",
             "whisper_model": WHISPER_MODEL,
             "asr": "zipformer-en-20m-streaming",
+            "llm": service.llm.status(),
             "meetings": len(service.list_meetings()),
         }
 
@@ -150,6 +158,8 @@ def create_app(*, data_dir: Path | None = None, seed: bool = True) -> FastAPI:
             raise HTTPException(404, "No meeting with that id.") from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        except LLMError as exc:
+            raise HTTPException(503, str(exc)) from exc
 
     @app.post("/api/transcribe")
     async def transcribe(audio: UploadFile = File(...)):
@@ -203,11 +213,20 @@ def create_app(*, data_dir: Path | None = None, seed: bool = True) -> FastAPI:
             except Exception:
                 return
 
-    @app.get("/")
-    def index():
-        return FileResponse(STATIC_DIR / "index.html")
+    index_html = frontend_dir / "index.html"
+    if (frontend_dir / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=frontend_dir / "assets"), name="assets")
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    @app.get("/", response_model=None)
+    def index():
+        if index_html.is_file():
+            return FileResponse(index_html)
+        return HTMLResponse(
+            "<p>The React UI is not built. Run <code>npm install && npm run build</code> "
+            "in <code>frontend/</code>, or use <code>npm run dev</code> on port 5173.</p>",
+            status_code=503,
+        )
+
     return app
 
 

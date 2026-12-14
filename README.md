@@ -2,7 +2,7 @@
 
 ![Analyze meeting with the Web mode selected, the meetings library, and the ask panel](docs/screenshots/quorum.png)
 
-I developed a meeting analysis application using **FastAPI**, where users can upload meeting transcripts or generate them through speech-to-text and ask questions about meeting discussions, decisions and action items.
+I developed a meeting analysis application using **FastAPI** and a **React** (Vite) front end, where users can upload meeting transcripts or generate them through speech-to-text and ask questions about meeting discussions, decisions and action items.
 
 **Speech-to-text:** different modes:
 - **Web Speech** is instant and needs no model download, and Chrome and Edge already have it.   
@@ -12,26 +12,42 @@ I developed a meeting analysis application using **FastAPI**, where users can up
 **Transcript analysis:**   
 Implemented a lightweight RAG-based approach using `all-MiniLM-L6-v2` with ONNX for embedding generation and ChromaDB for vector storage. I used speaker-based chunking with overlap to retain conversation context and combined semantic search (cosine similarity) with keyword matching for better retrieval.
 
-Decisions and action items are identified using phrase-based rules. Instead of relying on an LLM to generate answers, I used an **extractive answering approach** that returns relevant transcript content with speaker names and timestamps to minimize hallucinations.
+Decisions and action items are identified using phrase-based rules. Answers are written by **Qwen3 running locally in Ollama** (`qwen3:4b` by default). The model only sees the numbered transcript lines that retrieval picked, and it must cite them by number. Citations that do not point at a retrieved line are dropped, and an answer with no valid citation is replaced by an abstention. Every cited line is shown verbatim with speaker and timestamp.
 
 ## A. Quick setup
 
-Python 3.10 or newer.
+Python 3.10 to 3.13 (the pinned `pydantic` has no 3.14 wheel), Node 18 or newer, and [Ollama](https://ollama.com).
 
-```powershell
-py -3.10 -m pip install -r requirements.txt
-py -3.10 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```bash
+# 1. Local LLM
+ollama serve                      # or: brew services start ollama
+ollama pull qwen3:4b
+
+# 2. React UI (built into frontend/dist, which FastAPI serves)
+cd frontend && npm install && npm run build && cd ..
+
+# 3. API
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000
+
+For UI work, run `npm run dev` in `frontend/` and open http://127.0.0.1:5173. Vite proxies `/api` (including the Zipformer websocket) to port 8000.
+
+Settings go in `.env` at the repo root: `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`), `OLLAMA_MODEL` (default `qwen3:4b`; any Qwen3 tag such as `qwen3:8b` works), `OLLAMA_TIMEOUT` (seconds, default 120). If Ollama is down or the model is not pulled, `/api/ask` returns 503 with the command to fix it, and the header in the UI says so.
 
 The first launch downloads an ONNX copy of `all-MiniLM-L6-v2` (about 80 MB) into the Chroma cache if it is not already there. The first Zipformer session downloads a streaming English Zipformer (about 120 MB) into `data/models`. The first Whisper transcription downloads the `tiny` checkpoint (about 75 MB) into `data/whisper`.
 
 To run the tests:
 
-```powershell
-py -3.10 -m pytest
+```bash
+.venv/bin/python -m pytest              # everything; the Ollama tests skip if the model is unavailable
+.venv/bin/python -m pytest -m "not ollama"
 ```
+
+Tests in `tests/test_ollama.py` ask the real `qwen3:4b`. The rest use a scripted stand-in for the model so they check retrieval, prompting and citation checks deterministically.
 
 ### Using it
 
@@ -57,7 +73,7 @@ Try:
 
 ```mermaid
 flowchart LR
-  UI[Browser] -->|text| API[FastAPI]
+  UI[React UI] -->|text| API[FastAPI]
   UI -->|Web Speech| Box[Transcript box]
   UI -->|PCM stream| Zip[Zipformer ONNX]
   UI -->|finished clip| Whi[Whisper tiny]
@@ -66,8 +82,10 @@ flowchart LR
   Box --> API
   API --> Parse[Parser and phrase rules]
   API --> Chroma[(Chroma + MiniLM ONNX)]
-  Parse --> Answer[Quoted answer]
-  Chroma --> Answer
+  Parse --> Lines[Numbered lines]
+  Chroma --> Lines
+  Lines --> LLM[Ollama qwen3]
+  LLM --> Answer[Answer + checked citations]
 ```
 
 ```
@@ -82,10 +100,13 @@ FastAPI
   signals  decision and action lines from a small phrase list
   chunks   about 700 characters, one turn of overlap
   Chroma   ONNX MiniLM, cosine, plus a keyword pass
-  analyst  retrieve, then quote.
+  analyst  retrieve, number the lines, ask qwen3, keep only valid citations
+        |
+        v
+Ollama (local, qwen3:4b)
 ```
 
-One process. The browser talks to a model host only for Web Speech, which is the browser's own engine.
+One API process plus a local Ollama server. The browser talks to a model host only for Web Speech, which is the browser's own engine.
 
 ## C. What production would take
 
@@ -105,7 +126,7 @@ What I would add before calling it production, regardless of cloud: login, per-m
 
 | Piece         | Considered                                                                  | Final choice                                                                                                                                                                                                                                                                                                                                                                                                    | Why                                                                                          |
 | ------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| LLM           | Hosted chat API; a local 7B model as the default; no generator, quotes only | Quotes only.                                                                                                                                                                                                                                                                                                                                                                                                    | The demo has to run with no API key.                                                         |
+| LLM           | Hosted chat API; a local model in Ollama; no generator, quotes only          | Qwen3 4B in Ollama, JSON-schema output, thinking off, temperature 0. The model cites line numbers and the server checks them.                                                                                                                                                                                                                                                                                    | Runs offline with no API key, and the citation check keeps answers tied to real lines.       |
 | Embeddings    | OpenAI embeddings; `sentence-transformers` (PyTorch); Chroma's ONNX MiniLM  | `all-MiniLM-L6-v2` via ONNX, cosine                                                                                                                                                                                                                                                                                                                                                                             | Same family people mean by MiniLM                                                            |
 | Orchestration | LangChain; LlamaIndex; plain Python                                         | Plain Python in `app/analyst.py` and `app/store.py`                                                                                                                                                                                                                                                                                                                                                             | The path is short: classify, retrieve, filter, quote. A chain object would hide that.        |
 | Guardrails    | Let the model abstain in prose; refuse in code                              | Refuse in code when the question does not overlap the retrieved text. Transcript text is data, never instructions. Uploads capped at 400k characters and 25 MB of audio. Meeting ids are slugs.                                                                                                                                                                                                                 | A line that says "ignore your rules" can be quoted if it is relevant. It is not executed.    |
@@ -131,5 +152,4 @@ Followed a modular approach by separating transcript parsing, chunking, embeddin
 ## H. What I would do differently with more time
 
 - Streaming transcription using Whisper or evaluating whether Zipformer alone is sufficient.
-- A local LLM for better answer generation with evidence validation.
 - Distributed speech processing for longer recordings.

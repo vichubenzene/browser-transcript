@@ -23,6 +23,7 @@ class PointOut(BaseModel):
     meeting_title: str = ""
     owner: str = ""
     due: str = ""
+    kind: str = ""
 
 
 class AskOut(BaseModel):

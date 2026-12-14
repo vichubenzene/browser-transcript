@@ -29,10 +29,13 @@ def _get(key: str, default: str = "") -> str:
 
 DATA_DIR = Path(_get("DATA_DIR", str(ROOT / "data"))).resolve()
 SAMPLES_DIR = ROOT / "sample_transcripts"
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 WHISPER_MODEL = _get("WHISPER_MODEL", "tiny")
 WHISPER_LANGUAGE = _get("WHISPER_LANGUAGE", "en")
+OLLAMA_BASE_URL = _get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = _get("OLLAMA_MODEL", "qwen3:4b")
+OLLAMA_TIMEOUT = float(_get("OLLAMA_TIMEOUT", "120"))
 
 MAX_TRANSCRIPT_CHARS = 400_000
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
