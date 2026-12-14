@@ -27,7 +27,7 @@ def _get(key: str, default: str = "") -> str:
     return str(value).strip()
 
 
-DATA_DIR = Path(_get("DATA_DIR", str(ROOT / "data"))).resolve()
+DATA_DIR = (ROOT / _get("DATA_DIR", "data")).resolve()
 SAMPLES_DIR = ROOT / "sample_transcripts"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
