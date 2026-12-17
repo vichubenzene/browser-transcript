@@ -1,6 +1,6 @@
 # Analyze meeting
 
-![Analyze meeting with the Web mode selected, the meetings library, and the ask panel](docs/screenshots/quorum.png)
+![Analyze meeting with the meetings library and a Qwen3 answer citing transcript lines](docs/screenshots/quorum.png)
 
 I developed a meeting analysis application using **FastAPI** and **React**, where users can upload meeting transcripts or generate them through speech-to-text and ask questions about meeting discussions, decisions and action items.
 
