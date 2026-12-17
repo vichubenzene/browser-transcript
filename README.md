@@ -2,7 +2,7 @@
 
 ![Analyze meeting with the meetings library and a Qwen3 answer citing transcript lines](docs/screenshots/quorum.png)
 
-I developed a meeting analysis application using **FastAPI** and **React**, where users can upload meeting transcripts or generate them through speech-to-text and ask questions about meeting discussions, decisions and action items.
+I developed a meeting analysis application using **FastAPI** and **React** (TypeScript), where users can upload meeting transcripts or generate them through speech-to-text and ask questions about meeting discussions, decisions and action items.
 
 **Speech-to-text:** different modes:
 
@@ -28,13 +28,20 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Open http://127.0.0.1:8000
 
+Or with Docker: `docker compose up --build` starts the app and Ollama and pulls `qwen3:4b` on the first run. On a Mac, Ollama inside Docker runs on the CPU only, so the native install answers faster.
+
+Settings (Ollama URL and model, Whisper model, data folder) are listed in `.env.example`. Copy it to `.env` to change them.
+
 The first launch downloads an ONNX copy of `all-MiniLM-L6-v2` (about 80 MB) into the Chroma cache if it is not already there. The first Zipformer session downloads a streaming English Zipformer (about 120 MB) into `data/models`. The first Whisper transcription downloads the `tiny` checkpoint (about 75 MB) into `data/whisper`.
 
 To run the tests:
 
 ```bash
-pytest
+pytest                  # includes tests that ask the real qwen3:4b
+pytest -m "not ollama"  # what CI runs, no model needed
 ```
+
+`tests/eval/cases.json` is a small labelled set: questions with the transcript lines that must be retrieved, and off-topic questions that must be refused. GitHub Actions runs the tests, the TypeScript build and a Docker build on every push.
 
 ### Using it
 
@@ -46,7 +53,7 @@ Transcripts are UTF-8 text. A `# Title:` / `# Date:` header is optional. Any of 
 Mei [00:02:20]: I will confirm the freeze by Wednesday.
 ```
 
-A voice note without names or clocks is stored as `Speaker` at `00:00:00` unless you edit it first.
+A voice note without names or clocks is stored as `Speaker` at `00:00:00` unless you edit it first. Indexing a second meeting with a title that already exists keeps both; the new one gets `-2` added to its id.
 
 Ask one meeting or all of them. If the library does not contain an answer, the app says so. Every supporting line is a quote, with speaker and timestamp.
 
@@ -102,6 +109,8 @@ One API process plus a local Ollama server. The browser talks to a model host on
 
 2. **Speech.** Zipformer `20M` and Whisper `tiny` are laptop models. Hour-long recordings need a queue (SQS, Pub/Sub, or Service Bus) between upload and transcript.
 
+3. **Packaging.** The repo has a Dockerfile, a docker-compose file (app + Ollama) and CI. Still missing before real users: login and per-meeting access, a rate limit on `/api/ask` and the speech socket, backups of the index, and the eval set run on every model or prompt change.
+
 4. Cloudflare can host the page and proxy the API.
 5. Zipformer, Whisper, and Chroma do not belong on a Worker. They stay on a VM or a GPU service the Worker calls.
 
@@ -112,7 +121,7 @@ One API process plus a local Ollama server. The browser talks to a model host on
 | LLM           | Hosted chat API; a local model in Ollama; no generator, quotes only          | Qwen3 4B in Ollama, JSON-schema output, thinking off, temperature 0. The model cites line numbers and the server checks them.                                                                                                                                                                                                                                                                                    | Runs offline with no API key, and the citation check keeps answers tied to real lines.       |
 | Embeddings    | OpenAI embeddings; `sentence-transformers` (PyTorch); Chroma's ONNX MiniLM  | `all-MiniLM-L6-v2` via ONNX, cosine                                                                                                                                                                                                                                                                                                                                                                             | Same family people mean by MiniLM                                                            |
 | Orchestration | LangChain; LlamaIndex; plain Python                                         | Plain Python in `app/analyst.py` and `app/store.py`                                                                                                                                                                                                                                                                                                                                                             | The path is short: classify, retrieve, filter, quote. A chain object would hide that.        |
-| Guardrails    | Let the model abstain in prose; refuse in code                              | Refuse in code when the question does not overlap the retrieved text. Transcript text is data, never instructions. Uploads capped at 400k characters and 25 MB of audio. Meeting ids are slugs.                                                                                                                                                                                                                 | A line that says "ignore your rules" can be quoted if it is relevant. It is not executed.    |
+| Guardrails    | Let the model abstain in prose; refuse in code                              | Refuse in code unless a passage is semantically close or holds half the question's words. Citations must point at retrieved lines, and timestamps the model did not cite are removed. Transcript text is data, never instructions. Uploads capped at 400k characters and 25 MB of audio. Meeting ids are slugs.                                                                                                                                                                                                                 | A line that says "ignore your rules" can be quoted if it is relevant. It is not executed.    |
 
 ## E. Key technical decisions and why
 
@@ -130,8 +139,12 @@ Followed a modular approach by separating transcript parsing, chunking, embeddin
 
 - I used Cursor as an AI coding assistant to speed up the development process, mainly for generating the initial project structure, FastAPI integration, frontend implementation, ChromaDB integration and test cases.
 - I defined the application flow, technology choices and expected behaviour, including how transcripts should be indexed, how speech recognition modes should work and how answers should be retrieved and validated.
+- Cursor also wrote the Ollama integration, the React and TypeScript port, the eval set, Docker and CI.
+- How I checked the output: every change had to pass pytest. The LLM sits behind an interface, so most tests use a scripted model and the rest ask the real Qwen3. I tried each speech mode in the browser myself, which is how a broken Whisper dependency was found. I reverted changes I did not want.
+- The eval set caught problems the unit tests missed: plural words not matching, one shared word ("today") letting off-topic questions through, and an answer quoting a timestamp it had not cited. Each was fixed in its own commit.
 
 ## H. What I would do differently with more time
 
 - Streaming transcription using Whisper or evaluating whether Zipformer alone is sufficient.
 - Distributed speech processing for longer recordings.
+- A larger eval set built from real meetings, and a check on speaker names in answers. Qwen3 4B sometimes credits the right line to the wrong person in its summary.
