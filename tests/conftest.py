@@ -43,7 +43,7 @@ def shared_embedding_model():
         ONNXMiniLM_L6_V2()(["warm up"])
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def scripted():
     return ScriptedModel
 

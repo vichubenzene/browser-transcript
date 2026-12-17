@@ -1,0 +1,28 @@
+{
+  "answerable": [
+    {"question": "What did we decide about the database?", "meeting_id": "product-sync-billing", "lines": ["00:01:15"]},
+    {"question": "What are the action items?", "meeting_id": "product-sync-billing", "lines": ["00:02:02", "00:02:20", "00:02:44", "00:04:48"]},
+    {"question": "Who is drafting the customer email?", "meeting_id": "product-sync-billing", "lines": ["00:02:44"]},
+    {"question": "Are we offering annual plans?", "meeting_id": "product-sync-billing", "lines": ["00:03:28"]},
+    {"question": "How should money be represented in the API?", "meeting_id": "product-sync-billing", "lines": ["00:04:26"]},
+    {"question": "When are invoices frozen?", "meeting_id": "product-sync-billing", "lines": ["00:01:38"]},
+    {"question": "What caused the checkout latency spike?", "meeting_id": "checkout-latency-review", "lines": ["00:01:11"]},
+    {"question": "What was the root cause of the incident?", "meeting_id": null, "lines": ["00:01:11"]},
+    {"question": "How long will Sam watch p95 after the index lands?", "meeting_id": "checkout-latency-review", "lines": ["00:02:05"]},
+    {"question": "Who publishes the status page note?", "meeting_id": "checkout-latency-review", "lines": ["00:02:31"]},
+    {"question": "Why did the alert fire late?", "meeting_id": "checkout-latency-review", "lines": ["00:02:55"]},
+    {"question": "Who is updating the alert rule?", "meeting_id": null, "lines": ["00:03:12"]},
+    {"question": "What did we decide about migrations?", "meeting_id": null, "lines": ["00:01:40"]}
+  ],
+  "off_topic": [
+    "What is the capital of France?",
+    "Who won the football match yesterday?",
+    "What is the weather in Chennai today?",
+    "Explain quantum entanglement.",
+    "Write me a poem about the sea."
+  ],
+  "model_declines": [
+    "Recommend a good movie to watch.",
+    "Write a summary of the latest football news."
+  ]
+}
