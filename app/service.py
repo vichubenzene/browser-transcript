@@ -13,7 +13,7 @@ from typing import Any
 from app.analyst import answer_question, classify_intent, content_terms
 from app.config import SAMPLES_DIR
 from app.llm import ChatModel, OllamaClient
-from app.parser import TranscriptFormatError, parse_transcript
+from app.parser import Transcript, TranscriptFormatError, parse_transcript
 from app.signals import extract_items
 from app.store import MeetingStore
 
@@ -38,6 +38,7 @@ class MeetingService:
         self.catalogue_path = data_dir / "meetings.json"
         self.store = MeetingStore(data_dir / "chroma", data_dir / "models")
         self._lock = threading.Lock()
+        self._ingest_lock = threading.Lock()
         self.stats = {
             "asks": 0,
             "abstains": 0,
@@ -106,8 +107,29 @@ class MeetingService:
         except TranscriptFormatError:
             raise
         meeting_title = (title or parsed.title or fallback or "Untitled meeting").strip()
-        chosen_id = meeting_id or slugify(meeting_title)
-        self._check_id(chosen_id)
+        with self._ingest_lock:
+            # Held until the catalogue write so two uploads with one title cannot pick the same id.
+            chosen_id = meeting_id or self._free_id(slugify(meeting_title))
+            self._check_id(chosen_id)
+            return self._index(text, parsed, chosen_id, meeting_title, source_name)
+
+    def _free_id(self, base: str) -> str:
+        taken = self._read_catalogue()
+        if base not in taken:
+            return base
+        number = 2
+        while f"{base}-{number}" in taken:
+            number += 1
+        return f"{base}-{number}"
+
+    def _index(
+        self,
+        text: str,
+        parsed: Transcript,
+        chosen_id: str,
+        meeting_title: str,
+        source_name: str,
+    ) -> dict[str, Any]:
         decisions, actions = extract_items(
             parsed.turns, meeting_id=chosen_id, meeting_title=meeting_title
         )

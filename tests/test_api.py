@@ -97,6 +97,19 @@ def test_upload_plain_note_delete_and_reject_empty(tmp_path, scripted):
         assert rejected.status_code == 400
 
 
+def test_same_title_does_not_overwrite(tmp_path, scripted):
+    with _client(tmp_path, scripted()) as client:
+        first = client.post("/api/meetings", json={"title": "Billing sync", "text": "Priya: We keep Postgres."})
+        second = client.post("/api/meetings", json={"title": "Billing sync", "text": "Luis: We move to MySQL."})
+        third = client.post("/api/meetings", json={"title": "Billing sync", "text": "Mei: Undecided."})
+        ids = [response.json()["id"] for response in (first, second, third)]
+        assert ids == ["billing-sync", "billing-sync-2", "billing-sync-3"]
+        assert "Postgres" in client.get("/api/meetings/billing-sync").json()["transcript"]
+        assert "MySQL" in client.get("/api/meetings/billing-sync-2").json()["transcript"]
+        listed = {item["id"] for item in client.get("/api/meetings").json()["meetings"]}
+        assert set(ids) <= listed
+
+
 def test_transcribe_empty_audio_is_rejected(tmp_path, scripted):
     with _client(tmp_path, scripted()) as client:
         response = client.post(
