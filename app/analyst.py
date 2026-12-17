@@ -66,6 +66,7 @@ _INTENT_STOP = {
 _TURN_LINE = re.compile(
     r"^(?P<speaker>.+?) \((?P<ts>\d{1,2}:\d{2}(?::\d{2})?)\): (?P<text>.+)$"
 )
+_ANSWER_TIME = re.compile(r"\s*\(?(?:at\s+)?(?P<ts>\b\d{2}:\d{2}:\d{2}\b)\)?", re.IGNORECASE)
 _LINE_REF = re.compile(
     r"\s*(?:\((?:citations?|lines?)\b[^)]*\)|\[\d+(?:\s*,\s*\d+)*\])",
     re.IGNORECASE,
@@ -159,6 +160,7 @@ def answer_question(
     if not reply.get("grounded") or not cited or not answer:
         log.info("Model abstained or cited nothing valid (intent=%s)", intent)
         return _abstain(intent)
+    answer = drop_uncited_times(answer, {evidence[number - 1]["timestamp"] for number in cited})
 
     return {
         "answer": answer,
@@ -167,6 +169,16 @@ def answer_question(
         "points": [evidence[number - 1] for number in cited][:MAX_POINTS],
         "phrased_by": llm.model,
     }
+
+
+def drop_uncited_times(answer: str, cited_times: set[str]) -> str:
+    """Remove timestamps the model wrote that do not belong to a line it cited."""
+
+    def keep_or_drop(match: re.Match[str]) -> str:
+        return match.group(0) if match.group("ts") in cited_times else ""
+
+    cleaned = _ANSWER_TIME.sub(keep_or_drop, answer)
+    return re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", cleaned)).strip()
 
 
 def gather_evidence(

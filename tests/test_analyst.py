@@ -70,6 +70,17 @@ def test_line_numbers_are_stripped_from_the_answer(scripted):
     assert _ask(model)["answer"] == "Postgres, not SQLite."
 
 
+def test_timestamps_not_in_cited_lines_are_removed(scripted):
+    model = scripted(
+        reply={
+            "answer": "Priya (00:02:44) chose Postgres at 00:01:15. Luis agreed at 00:09:99.",
+            "grounded": True,
+            "citations": [1],
+        }
+    )
+    assert _ask(model)["answer"] == "Priya chose Postgres at 00:01:15. Luis agreed."
+
+
 def test_invented_citations_are_dropped(scripted):
     model = scripted(reply={"answer": "Postgres.", "grounded": True, "citations": [1, 99, "x", 1]})
     result = _ask(model)
