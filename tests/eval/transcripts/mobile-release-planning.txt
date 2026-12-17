@@ -1,0 +1,14 @@
+# Title: Mobile release planning
+# Date: 2026-03-12
+
+[00:00:12] Dana: Goal today is to lock the scope for the 4.2 mobile release.
+[00:00:40] Ravi: Crash-free sessions dropped to 98.1 percent on Android after the image cache change.
+[00:01:05] Dana: Then the image cache change is out of 4.2. We decided to roll it back and ship it in 4.3.
+[00:01:31] Mei: The App Store review usually takes two days, so we should submit by Tuesday.
+[00:01:58] Ravi: I'll cut the release branch on Monday morning.
+[00:02:20] Dana: Mei, can you write the release notes and send them to marketing by Wednesday?
+[00:02:44] Mei: Yes. I will also update the in-app changelog.
+[00:03:10] Ravi: Push notifications still use the old Firebase key. That has to rotate before launch.
+[00:03:35] Dana: Agreed. Ravi will rotate the Firebase key by Friday.
+[00:04:02] Mei: Should we offer the dark mode toggle in this release?
+[00:04:20] Dana: No. Dark mode waits for the design review next month.

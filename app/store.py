@@ -80,6 +80,9 @@ class MeetingStore:
         log.info("Indexed %s chunks for %s", len(ids), meeting_id)
         return len(ids)
 
+    def count(self) -> int:
+        return self._collection.count()
+
     def delete_meeting(self, meeting_id: str) -> None:
         existing = self._collection.get(where={"meeting_id": meeting_id}, include=["metadatas"])
         ids = existing.get("ids") or []

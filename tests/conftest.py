@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -10,7 +11,7 @@ _LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
 
 
 class ScriptedModel:
-    """Test double for the Ollama client: cites every numbered line containing one of `cite`."""
+    """Test double for the Ollama client: quotes every numbered line containing one of `cite` as a claim."""
 
     model = "scripted"
 
@@ -23,12 +24,12 @@ class ScriptedModel:
         self.prompts.append(user)
         if self.reply is not None:
             return self.reply
-        numbers = [
-            int(number)
+        claims = [
+            {"line": int(number), "text": json.loads(text[text.index(': "') + 2 :])}
             for number, text in _LINE.findall(user)
             if any(word in text.lower() for word in self.cite)
         ]
-        return {"answer": "From the cited lines.", "grounded": bool(numbers), "citations": numbers}
+        return {"claims": claims, "grounded": bool(claims)}
 
     def status(self):
         return {"reachable": True, "model": self.model, "model_ready": True}

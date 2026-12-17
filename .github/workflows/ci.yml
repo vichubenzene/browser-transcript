@@ -26,6 +26,12 @@ jobs:
           key: chroma-minilm-v1
       - run: pip install -r requirements.txt
       - run: pytest -m "not ollama"
+      - name: Retrieval eval (no model)
+        run: python -m tests.eval.run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-eval
+          path: tests/eval/results-*
 
   frontend:
     runs-on: ubuntu-latest
@@ -40,18 +46,35 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run build
 
-  docker:
+  container-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # A small model keeps the pull short; the smoke test checks wiring, not answer quality.
+      OLLAMA_MODEL: qwen3:0.6b
+      OLLAMA_TIMEOUT: "300"
+      COMPOSE_PROJECT_NAME: transcript-smoke
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t browser-transcript .
+      - name: Build, start, check, recreate, check again
+        run: scripts/smoke.sh
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
 
   live-eval:
     if: github.event_name == 'workflow_dispatch' && inputs.live_eval
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env:
+      OLLAMA_MODELS: /home/runner/.ollama/models
+      OLLAMA_TIMEOUT: "300"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,7 +85,27 @@ jobs:
         with:
           path: ~/.cache/chroma
           key: chroma-minilm-v1
-      - run: curl -fsSL https://ollama.com/install.sh | sh
-      - run: ollama pull qwen3:4b
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.ollama/models
+          key: ollama-qwen3-4b-v1
+      - name: Start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          nohup ollama serve > ollama.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 2; done
+      - name: Pull qwen3:4b
+        run: for _ in 1 2 3; do ollama pull qwen3:4b && break; sleep 10; done; ollama list | grep qwen3:4b
       - run: pip install -r requirements.txt
       - run: pytest -m ollama -v
+      - name: Full eval with the model
+        if: always()
+        run: python -m tests.eval.run --live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-eval
+          path: |
+            tests/eval/results-*
+            ollama.log

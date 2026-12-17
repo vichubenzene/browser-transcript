@@ -9,14 +9,19 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import (
     DATA_DIR,
     FRONTEND_DIST,
     MAX_AUDIO_BYTES,
+    MAX_AUDIO_MB,
+    MAX_CONCURRENT_ASKS,
+    MAX_CONCURRENT_TRANSCRIPTIONS,
+    MAX_SPEECH_STREAMS,
     MAX_TRANSCRIPT_CHARS,
+    QUEUE_WAIT_SECONDS,
     WHISPER_LANGUAGE,
     WHISPER_MODEL,
 )
@@ -37,19 +42,60 @@ log = logging.getLogger("quorum.access")
 _AUDIO_SUFFIXES = {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".mp4", ".mpeg", ".mpga"}
 
 
+class Slots:
+    """At most `size` jobs at once in this process. Others wait up to `wait` seconds, then get a 503."""
+
+    def __init__(self, size: int, wait: float, what: str) -> None:
+        self.size = max(1, size)
+        self.wait = wait
+        self.what = what
+        self.busy = 0
+        self._free = asyncio.Semaphore(self.size)
+
+    def full(self) -> bool:
+        return self.busy >= self.size
+
+    @asynccontextmanager
+    async def hold(self):
+        try:
+            await asyncio.wait_for(self._free.acquire(), timeout=self.wait)
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                503,
+                f"Too many {self.what} in progress. Try again shortly.",
+                headers={"Retry-After": "5"},
+            ) from None
+        self.busy += 1
+        try:
+            yield
+        finally:
+            self.busy -= 1
+            self._free.release()
+
+    def status(self) -> dict[str, int]:
+        return {"busy": self.busy, "size": self.size}
+
+
 def create_app(
     *,
     data_dir: Path | None = None,
     seed: bool = True,
     llm: ChatModel | None = None,
     frontend_dir: Path = FRONTEND_DIST,
+    ask_slots: int = MAX_CONCURRENT_ASKS,
+    speech_slots: int = MAX_CONCURRENT_TRANSCRIPTIONS,
+    stream_slots: int = MAX_SPEECH_STREAMS,
+    queue_wait: float = QUEUE_WAIT_SECONDS,
 ) -> FastAPI:
     service = MeetingService(data_dir or DATA_DIR, llm=llm)
+    asks = Slots(ask_slots, queue_wait, "questions")
+    speech = Slots(speech_slots, queue_wait, "transcriptions")
+    streams = Slots(stream_slots, queue_wait, "live transcriptions")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if app.state.seed_on_start:
-            app.state.service.seed_samples()
+            await asyncio.to_thread(app.state.service.seed_samples)
         yield
 
     app = FastAPI(
@@ -81,7 +127,19 @@ def create_app(
             "asr": "zipformer-en-20m-streaming",
             "llm": service.llm.status(),
             "meetings": len(service.list_meetings()),
+            "slots": {"asks": asks.status(), "transcriptions": speech.status(), "streams": streams.status()},
         }
+
+    @app.get("/api/ready")
+    def ready():
+        """200 only when answers can be served: storage is writable and Ollama has the model."""
+        llm_status = service.llm.status()
+        storage = service.storage_status()
+        is_ready = bool(llm_status["reachable"] and llm_status["model_ready"] and storage["writable"])
+        return JSONResponse(
+            {"ready": is_ready, "llm": llm_status, "storage": storage},
+            status_code=200 if is_ready else 503,
+        )
 
     @app.get("/api/stats")
     def stats():
@@ -130,13 +188,14 @@ def create_app(
     ):
         raw = await file.read()
         if len(raw) > MAX_TRANSCRIPT_CHARS:
-            raise HTTPException(413, "That file is larger than the 400k character limit.")
+            raise HTTPException(413, f"That file is larger than the {MAX_TRANSCRIPT_CHARS:,} character limit.")
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise HTTPException(400, "Upload a UTF-8 text file.") from exc
         try:
-            return service.ingest_text(
+            return await asyncio.to_thread(
+                service.ingest_text,
                 text,
                 title=title.strip(),
                 source_name=file.filename or "upload.txt",
@@ -150,10 +209,11 @@ def create_app(
         return {"added": added, "meetings": service.list_meetings()}
 
     @app.post("/api/ask", response_model=AskOut)
-    def ask(body: AskIn):
+    async def ask(body: AskIn):
         meeting_id = (body.meeting_id or "").strip() or None
         try:
-            return service.ask(body.question, meeting_id)
+            async with asks.hold():
+                return await asyncio.to_thread(service.ask, body.question, meeting_id)
         except KeyError as exc:
             raise HTTPException(404, "No meeting with that id.") from exc
         except ValueError as exc:
@@ -165,19 +225,21 @@ def create_app(
     async def transcribe(audio: UploadFile = File(...)):
         raw = await audio.read()
         if len(raw) > MAX_AUDIO_BYTES:
-            raise HTTPException(413, "Recording is larger than 25 MB.")
+            raise HTTPException(413, f"Recording is larger than {MAX_AUDIO_MB} MB.")
         suffix = Path(audio.filename or "speech.webm").suffix.lower()
         if suffix not in _AUDIO_SUFFIXES:
             suffix = ".webm"
         language = WHISPER_LANGUAGE or None
         try:
-            text = transcribe_bytes(
-                raw,
-                suffix=suffix,
-                model_name=WHISPER_MODEL,
-                download_root=service.data_dir / "whisper",
-                language=language,
-            )
+            async with speech.hold():
+                text = await asyncio.to_thread(
+                    transcribe_bytes,
+                    raw,
+                    suffix=suffix,
+                    model_name=WHISPER_MODEL,
+                    download_root=service.data_dir / "whisper",
+                    language=language,
+                )
         except TranscribeError as exc:
             raise HTTPException(400, str(exc)) from exc
         service.note_transcription()
@@ -186,6 +248,14 @@ def create_app(
     @app.websocket("/api/transcribe/stream")
     async def stream_transcribe(websocket: WebSocket):
         await websocket.accept()
+        if streams.full():
+            await websocket.send_json({"error": "Too many live transcriptions right now. Try again shortly."})
+            await websocket.close()
+            return
+        async with streams.hold():
+            await _stream(websocket)
+
+    async def _stream(websocket: WebSocket) -> None:
         try:
             await websocket.send_json({"status": "loading"})
             recognizer = await asyncio.to_thread(get_recognizer, service.data_dir / "models")

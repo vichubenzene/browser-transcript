@@ -38,6 +38,16 @@ OLLAMA_BASE_URL = _get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = _get("OLLAMA_MODEL", "qwen3:4b")
 OLLAMA_TIMEOUT = float(_get("OLLAMA_TIMEOUT", "120"))
 
-MAX_TRANSCRIPT_CHARS = 400_000
-MAX_AUDIO_BYTES = 25 * 1024 * 1024
+# Per-process limits for the expensive paths. Requests over the limit wait up to
+# QUEUE_WAIT_SECONDS for a slot, then get a 503 with Retry-After.
+MAX_CONCURRENT_ASKS = int(_get("MAX_CONCURRENT_ASKS", "2"))
+MAX_CONCURRENT_TRANSCRIPTIONS = int(_get("MAX_CONCURRENT_TRANSCRIPTIONS", "1"))
+MAX_SPEECH_STREAMS = int(_get("MAX_SPEECH_STREAMS", "4"))
+QUEUE_WAIT_SECONDS = float(_get("QUEUE_WAIT_SECONDS", "30"))
+
+MAX_TRANSCRIPT_CHARS = int(_get("MAX_TRANSCRIPT_CHARS", "400000"))
+MAX_AUDIO_MB = int(_get("MAX_AUDIO_MB", "25"))
+MAX_AUDIO_BYTES = MAX_AUDIO_MB * 1024 * 1024
+
+# Renaming the collection leaves the existing index behind, so it is not a setting.
 COLLECTION_NAME = "meeting-chunks"

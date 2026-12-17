@@ -170,6 +170,33 @@ class MeetingService:
 
     def ask(self, question: str, meeting_id: str | None) -> dict[str, Any]:
         question = question.strip()
+        found = self.retrieve(question, meeting_id)
+        result = answer_question(
+            question,
+            decisions=found["decisions"],
+            actions=found["actions"],
+            hits=found["hits"],
+            scope_label=found["scope_label"],
+            llm=self.llm,
+            people=found["people"],
+        )
+        result["meeting_id"] = meeting_id
+        with self._lock:
+            self.stats["asks"] += 1
+            if not result["grounded"]:
+                self.stats["abstains"] += 1
+        log.info(
+            "Ask intent=%s grounded=%s points=%s meeting=%s chars=%s",
+            result["intent"],
+            result["grounded"],
+            len(result["points"]),
+            meeting_id or "*",
+            len(question),
+        )
+        return result
+
+    def retrieve(self, question: str, meeting_id: str | None) -> dict[str, Any]:
+        """Everything the analyst gets for a question: tagged lines, both search passes and the scope."""
         if meeting_id:
             self._check_id(meeting_id)
             if meeting_id not in self._read_catalogue():
@@ -182,9 +209,12 @@ class MeetingService:
         )
         decisions: list[dict] = []
         actions: list[dict] = []
+        people: set[str] = set()
         for record in scoped:
             decisions.extend(record.get("decisions") or [])
             actions.extend(record.get("actions") or [])
+            people.update(record.get("speakers") or [])
+            people.update(item.get("owner", "") for item in record.get("actions") or [])
         if meeting_id and scoped:
             scope_label = scoped[0]["title"]
         elif scoped:
@@ -195,31 +225,31 @@ class MeetingService:
         terms = content_terms(question, intent)
         vector_hits = self.store.search(question, meeting_id)
         lexical_hits = self.store.keyword_hits(terms, meeting_id)
-        hits = _merge_hits(vector_hits, lexical_hits)
-        result = answer_question(
-            question,
-            decisions=decisions,
-            actions=actions,
-            hits=hits,
-            scope_label=scope_label,
-            llm=self.llm,
-        )
-        result["meeting_id"] = meeting_id
-        self.stats["asks"] += 1
-        if not result["grounded"]:
-            self.stats["abstains"] += 1
-        log.info(
-            "Ask intent=%s grounded=%s points=%s meeting=%s chars=%s",
-            result["intent"],
-            result["grounded"],
-            len(result["points"]),
-            meeting_id or "*",
-            len(question),
-        )
-        return result
+        return {
+            "decisions": decisions,
+            "actions": actions,
+            "people": people,
+            "scope_label": scope_label,
+            "intent": intent,
+            "terms": terms,
+            "vector_hits": vector_hits,
+            "lexical_hits": lexical_hits,
+            "hits": _merge_hits(vector_hits, lexical_hits),
+        }
 
     def note_transcription(self) -> None:
-        self.stats["transcriptions"] += 1
+        with self._lock:
+            self.stats["transcriptions"] += 1
+
+    def storage_status(self) -> dict[str, Any]:
+        probe = self.data_dir / ".ready-probe"
+        try:
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            chunks = self.store.count()
+        except Exception as exc:  # any storage failure means not ready
+            return {"writable": False, "error": str(exc)}
+        return {"writable": True, "chunks": chunks}
 
     def _read_catalogue(self) -> dict[str, Any]:
         if not self.catalogue_path.exists():

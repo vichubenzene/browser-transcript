@@ -65,6 +65,23 @@ def test_samples_answer_database_and_alert(tmp_path, scripted):
         assert len(model.prompts) == asked
 
 
+def test_ready_needs_the_model_and_writable_storage(tmp_path, scripted):
+    class NotPulled(scripted):
+        def status(self):
+            return {"reachable": True, "model": "qwen3:4b", "model_ready": False}
+
+    with _client(tmp_path / "a", scripted()) as client:
+        ready = client.get("/api/ready")
+        assert ready.status_code == 200
+        assert ready.json()["storage"]["writable"] is True
+        assert ready.json()["storage"]["chunks"] > 0
+    with _client(tmp_path / "b", NotPulled()) as client:
+        assert client.get("/api/health").status_code == 200
+        not_ready = client.get("/api/ready")
+        assert not_ready.status_code == 503
+        assert not_ready.json()["llm"]["model_ready"] is False
+
+
 def test_ollama_failure_is_a_503(tmp_path, scripted):
     class Down(scripted):
         def chat_json(self, system, user, schema):

@@ -16,10 +16,11 @@ RUN pip install -r requirements.txt
 COPY app/ app/
 COPY sample_transcripts/ sample_transcripts/
 COPY --from=ui /ui/dist frontend/dist
-RUN useradd --create-home app && mkdir -p data && chown app data
+# Code stays root-owned and read-only to the app user; only /app/data is writable.
+RUN useradd --uid 10001 --create-home app && mkdir -p data && chown app data
 USER app
 VOLUME ["/app/data"]
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
