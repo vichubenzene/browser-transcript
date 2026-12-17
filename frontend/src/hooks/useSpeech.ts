@@ -1,7 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api.js";
+import { api } from "../api.ts";
 
-function formatCaptureTs(elapsedMs) {
+export type SpeechMode = "web" | "zipformer" | "whisper";
+
+interface RecognitionResultList {
+  length: number;
+  [index: number]: { isFinal: boolean; 0: { transcript: string } };
+}
+
+interface Recognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: { results: RecognitionResultList }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+
+type RecognitionConstructor = new () => Recognition;
+
+declare global {
+  interface Window {
+    SpeechRecognition?: RecognitionConstructor;
+    webkitSpeechRecognition?: RecognitionConstructor;
+  }
+}
+
+interface ZipformerMessage {
+  status?: "loading" | "ready";
+  error?: string;
+  committed?: string;
+  partial?: string;
+}
+
+function formatCaptureTs(elapsedMs: number): string {
   const total = Math.max(0, Math.floor(elapsedMs / 1000));
   const h = String(Math.floor(total / 3600)).padStart(2, "0");
   const m = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
@@ -9,7 +43,7 @@ function formatCaptureTs(elapsedMs) {
   return `${h}:${m}:${s}`;
 }
 
-function resampleTo16k(input, fromRate) {
+function resampleTo16k(input: Float32Array, fromRate: number): Float32Array {
   if (fromRate === 16000) return new Float32Array(input);
   const ratio = fromRate / 16000;
   const length = Math.max(0, Math.floor(input.length / ratio));
@@ -28,23 +62,23 @@ function resampleTo16k(input, fromRate) {
  * Three speech engines that all write into the same transcript box.
  * Each Start opens a new `[hh:mm:ss] Speaker: ` line; recognised words are appended after it.
  */
-export function useSpeech(text, setText) {
-  const [mode, setModeState] = useState("web");
+export function useSpeech(text: string, setText: (value: string) => void) {
+  const [mode, setModeState] = useState<SpeechMode>("web");
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState("Idle");
 
   const textRef = useRef(text);
   const baseText = useRef("");
-  const startedAt = useRef(null);
+  const startedAt = useRef<number | null>(null);
   const listeningRef = useRef(false);
   const modeRef = useRef(mode);
-  const recognition = useRef(null);
-  const recorder = useRef(null);
-  const stopAudio = useRef(null);
+  const recognition = useRef<Recognition | null>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const stopAudio = useRef<(() => void) | null>(null);
 
   useEffect(() => { textRef.current = text; }, [text]);
 
-  const markListening = (value) => {
+  const markListening = (value: boolean) => {
     listeningRef.current = value;
     setListening(value);
   };
@@ -61,7 +95,7 @@ export function useSpeech(text, setText) {
     setText(next);
   };
 
-  const write = (addition) => {
+  const write = (addition: string) => {
     const next = addition ? `${baseText.current}${addition}` : baseText.current;
     textRef.current = next;
     setText(next);
@@ -126,7 +160,7 @@ export function useSpeech(text, setText) {
       return;
     }
     const audioCtx = new AudioContext();
-    let stream;
+    let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -158,7 +192,7 @@ export function useSpeech(text, setText) {
       if (resampled.length) socket.send(resampled.buffer);
     };
     socket.onmessage = (event) => {
-      let msg;
+      let msg: ZipformerMessage;
       try { msg = JSON.parse(event.data); } catch (_err) { return; }
       if (msg.error) { setStatus(msg.error); return; }
       if (msg.status === "loading") {
@@ -191,12 +225,12 @@ export function useSpeech(text, setText) {
     };
   };
 
-  const sendWhisper = async (blob) => {
+  const sendWhisper = async (blob: Blob) => {
     setStatus("Whisper is transcribing on this machine…");
     const body = new FormData();
     body.append("audio", blob, (blob.type || "").includes("webm") ? "speech.webm" : "speech.wav");
     try {
-      const payload = await api("/api/transcribe", { method: "POST", body });
+      const payload = await api<{ text?: string }>("/api/transcribe", { method: "POST", body });
       const addition = (payload.text || "").trim();
       if (!addition) {
         setStatus("Whisper returned no words. Try a longer phrase.");
@@ -205,7 +239,7 @@ export function useSpeech(text, setText) {
       write(addition);
       setStatus("Whisper wrote into the text box. Index it only if you want it searchable.");
     } catch (err) {
-      setStatus(err.message);
+      setStatus((err as Error).message);
     }
   };
 
@@ -219,7 +253,7 @@ export function useSpeech(text, setText) {
       beginSpeakerTurn();
       const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
       const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      const chunks = [];
+      const chunks: Blob[] = [];
       recorder.current = rec;
       markListening(true);
       setStatus("Recording. Whisper writes into the box after you stop.");
@@ -247,7 +281,7 @@ export function useSpeech(text, setText) {
     else startWebSpeech();
   };
 
-  const setMode = (next) => {
+  const setMode = (next: SpeechMode) => {
     stop();
     modeRef.current = next;
     setModeState(next);

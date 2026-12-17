@@ -1,4 +1,13 @@
-export default function MeetingList({ meetings, selected, onSelect, onLoadSamples }) {
+import type { MeetingSummary } from "../types.ts";
+
+interface Props {
+  meetings: MeetingSummary[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+  onLoadSamples: () => void;
+}
+
+export default function MeetingList({ meetings, selected, onSelect, onLoadSamples }: Props) {
   return (
     <aside className="library">
       <div className="panel-head">

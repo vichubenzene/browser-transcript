@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api.js";
-import AskPanel from "./components/AskPanel.jsx";
-import Brief from "./components/Brief.jsx";
-import MeetingList from "./components/MeetingList.jsx";
-import TranscriptPanel from "./components/TranscriptPanel.jsx";
+import { api } from "./api.ts";
+import AskPanel from "./components/AskPanel.tsx";
+import Brief from "./components/Brief.tsx";
+import MeetingList from "./components/MeetingList.tsx";
+import TranscriptPanel from "./components/TranscriptPanel.tsx";
+import type { Health, MeetingDetail, MeetingSummary } from "./types.ts";
 
-function describeHealth(health) {
+type HealthState = Health | { error: true } | null;
+
+function describeHealth(health: HealthState): string {
   if (!health) return "Checking local models…";
-  if (health.error) return "API is not responding.";
-  const { llm = {} } = health;
+  if ("error" in health) return "API is not responding.";
+  const { llm } = health;
   let model = `Ollama ${llm.model} ready`;
   if (!llm.reachable) model = "Ollama is not running";
   else if (!llm.model_ready) model = `Ollama is missing ${llm.model}`;
@@ -16,40 +19,40 @@ function describeHealth(health) {
 }
 
 export default function App() {
-  const [meetings, setMeetings] = useState([]);
-  const [selected, setSelected] = useState(null);
-  const [meeting, setMeeting] = useState(null);
+  const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [scope, setScope] = useState("");
-  const [health, setHealth] = useState(null);
+  const [health, setHealth] = useState<HealthState>(null);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
-    const payload = await api("/api/meetings");
+    const payload = await api<{ meetings?: MeetingSummary[] }>("/api/meetings");
     const list = payload.meetings || [];
     setMeetings(list);
     return list;
   }, []);
 
-  const selectMeeting = useCallback(async (id) => {
+  const selectMeeting = useCallback(async (id: string) => {
     setSelected(id);
     setScope(id);
     try {
-      setMeeting(await api(`/api/meetings/${id}`));
+      setMeeting(await api<MeetingDetail>(`/api/meetings/${id}`));
     } catch (err) {
-      setError(err.message);
+      setError((err as Error).message);
     }
   }, []);
 
   useEffect(() => {
     refresh()
       .then((list) => list[0] && selectMeeting(list[0].id))
-      .catch((err) => setError(err.message));
-    api("/api/health")
+      .catch((err: Error) => setError(err.message));
+    api<Health>("/api/health")
       .then(setHealth)
       .catch(() => setHealth({ error: true }));
   }, [refresh, selectMeeting]);
 
-  const onIndexed = async (id) => {
+  const onIndexed = async (id: string) => {
     await refresh();
     await selectMeeting(id);
   };
@@ -59,7 +62,7 @@ export default function App() {
     await refresh();
   };
 
-  const onRemove = async (id) => {
+  const onRemove = async (id: string) => {
     await api(`/api/meetings/${id}`, { method: "DELETE" });
     setSelected(null);
     setMeeting(null);
@@ -67,7 +70,7 @@ export default function App() {
     await refresh();
   };
 
-  const onScopeChange = (id) => {
+  const onScopeChange = (id: string) => {
     setScope(id);
     if (id) selectMeeting(id);
   };

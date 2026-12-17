@@ -1,14 +1,15 @@
-import { useState } from "react";
-import { api, postJson } from "../api.js";
-import { useSpeech } from "../hooks/useSpeech.js";
+import { useState, type ChangeEvent } from "react";
+import { api, postJson } from "../api.ts";
+import { useSpeech, type SpeechMode } from "../hooks/useSpeech.ts";
+import type { MeetingSummary } from "../types.ts";
 
-const MODES = [
+const MODES: [SpeechMode, string][] = [
   ["web", "Web"],
   ["zipformer", "Zipformer"],
   ["whisper", "Whisper"],
 ];
 
-export default function TranscriptPanel({ onIndexed }) {
+export default function TranscriptPanel({ onIndexed }: { onIndexed: (id: string) => Promise<void> }) {
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
   const speech = useSpeech(text, setText);
@@ -20,15 +21,15 @@ export default function TranscriptPanel({ onIndexed }) {
       return;
     }
     try {
-      const meeting = await postJson("/api/meetings", { title: title.trim(), text: body });
+      const meeting = await postJson<MeetingSummary>("/api/meetings", { title: title.trim(), text: body });
       speech.resetClock();
       await onIndexed(meeting.id);
     } catch (err) {
-      speech.setStatus(err.message);
+      speech.setStatus((err as Error).message);
     }
   };
 
-  const uploadFile = async (event) => {
+  const uploadFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
     if (!file) return;
@@ -36,10 +37,10 @@ export default function TranscriptPanel({ onIndexed }) {
     body.append("file", file);
     if (title.trim()) body.append("title", title.trim());
     try {
-      const meeting = await api("/api/meetings/upload", { method: "POST", body });
+      const meeting = await api<MeetingSummary>("/api/meetings/upload", { method: "POST", body });
       await onIndexed(meeting.id);
     } catch (err) {
-      speech.setStatus(err.message);
+      speech.setStatus((err as Error).message);
     }
   };
 

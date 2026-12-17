@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { postJson } from "../api.js";
+import { postJson } from "../api.ts";
+import type { AnswerPoint, AskResponse, MeetingSummary } from "../types.ts";
+
+interface ThreadEntry {
+  id: number;
+  question: string;
+  pending: boolean;
+  payload?: AskResponse;
+  error?: string;
+}
 
 const SUGGESTIONS = [
   "What did we decide about the database?",
@@ -8,7 +17,7 @@ const SUGGESTIONS = [
   "Summarize the checkout incident",
 ];
 
-function Point({ point }) {
+function Point({ point }: { point: AnswerPoint }) {
   const bits = [point.speaker, point.timestamp, point.meeting_title].filter(Boolean);
   if (point.owner && point.owner !== point.speaker) bits.push(`owner ${point.owner}`);
   if (point.due) bits.push(`due ${point.due}`);
@@ -20,7 +29,7 @@ function Point({ point }) {
   );
 }
 
-function Bubble({ entry }) {
+function Bubble({ entry }: { entry: ThreadEntry }) {
   const { question, payload, error, pending } = entry;
   let note = null;
   if (payload) {
@@ -31,7 +40,7 @@ function Bubble({ entry }) {
   return (
     <article className="bubble">
       <p className="q">{question}</p>
-      <p className="a">{pending ? "Thinking…" : error || payload.answer}</p>
+      <p className="a">{pending ? "Thinking…" : error || payload?.answer}</p>
       {payload && (payload.points || []).map((point) => (
         <Point key={`${point.meeting_id}-${point.timestamp}-${point.text}`} point={point} />
       ))}
@@ -40,23 +49,29 @@ function Bubble({ entry }) {
   );
 }
 
-export default function AskPanel({ meetings, scope, onScopeChange }) {
+interface Props {
+  meetings: MeetingSummary[];
+  scope: string;
+  onScopeChange: (id: string) => void;
+}
+
+export default function AskPanel({ meetings, scope, onScopeChange }: Props) {
   const [question, setQuestion] = useState("");
-  const [thread, setThread] = useState([]);
+  const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const ask = async (text) => {
+  const ask = async (text: string) => {
     const q = text.trim();
     if (!q || busy) return;
     const id = Date.now();
     setBusy(true);
     setThread((items) => [{ id, question: q, pending: true }, ...items]);
-    const update = (patch) =>
+    const update = (patch: Partial<ThreadEntry>) =>
       setThread((items) => items.map((item) => (item.id === id ? { ...item, pending: false, ...patch } : item)));
     try {
-      update({ payload: await postJson("/api/ask", { question: q, meeting_id: scope || null }) });
+      update({ payload: await postJson<AskResponse>("/api/ask", { question: q, meeting_id: scope || null }) });
     } catch (err) {
-      update({ error: err.message });
+      update({ error: (err as Error).message });
     } finally {
       setBusy(false);
     }

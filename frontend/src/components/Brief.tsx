@@ -1,4 +1,6 @@
-function Card({ heading, items, isAction }) {
+import type { ExtractedItem, MeetingDetail } from "../types.ts";
+
+function Card({ heading, items, isAction }: { heading: string; items: ExtractedItem[]; isAction: boolean }) {
   return (
     <article className="card">
       <p className="kicker">{heading}</p>
@@ -17,7 +19,12 @@ function Card({ heading, items, isAction }) {
   );
 }
 
-export default function Brief({ meeting, onRemove }) {
+interface Props {
+  meeting: MeetingDetail | null;
+  onRemove: (id: string) => void;
+}
+
+export default function Brief({ meeting, onRemove }: Props) {
   if (!meeting) {
     return (
       <section className="brief">

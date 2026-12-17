@@ -1,16 +1,17 @@
-export async function api(url, options) {
+export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
-  let payload = null;
+  let payload: unknown = null;
   try { payload = await response.json(); } catch (_err) { payload = null; }
   if (!response.ok) {
-    const detail = payload && (payload.detail || payload.message);
+    const body = payload as { detail?: unknown; message?: unknown } | null;
+    const detail = body && (body.detail || body.message);
     throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status})`);
   }
-  return payload;
+  return payload as T;
 }
 
-export const postJson = (url, body) =>
-  api(url, {
+export const postJson = <T>(url: string, body: unknown): Promise<T> =>
+  api<T>(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
