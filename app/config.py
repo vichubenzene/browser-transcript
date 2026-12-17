@@ -1,7 +1,8 @@
-"""Paths and runtime settings. Values come from `.env` in the repo root."""
+"""Paths and runtime settings. Environment variables win over `.env` in the repo root."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -21,7 +22,7 @@ _ENV = _load_env_file()
 
 
 def _get(key: str, default: str = "") -> str:
-    value = _ENV.get(key)
+    value = os.environ.get(key, _ENV.get(key))
     if value is None or not str(value).strip():
         return default
     return str(value).strip()
