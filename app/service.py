@@ -251,8 +251,10 @@ def _merge_hits(vector_hits: list[dict], lexical_hits: list[dict]) -> list[dict]
         merged[hit["id"]] = hit
     for hit in lexical_hits:
         current = merged.get(hit["id"])
-        if current is None or hit["distance"] < current["distance"]:
+        if current is None:
             merged[hit["id"]] = hit
+        elif hit["distance"] < current["distance"]:
+            merged[hit["id"]] = {**hit, "vector_distance": current["vector_distance"]}
     return list(merged.values())
 
 

@@ -21,6 +21,7 @@ ABSTAIN = (
 )
 
 MAX_EVIDENCE = 30
+MIN_TERM_COVERAGE = 0.5
 MAX_POINTS = 6
 
 SYSTEM_PROMPT = """You answer questions about meeting transcripts.
@@ -238,13 +239,16 @@ def build_prompt(question: str, scope_label: str, evidence: list[dict[str, Any]]
 
 
 def select_hits(hits: list[dict[str, Any]], terms: list[str], limit: int = 6) -> list[dict[str, Any]]:
+    """Keep passages that are semantically close, or that contain at least half of the question's words."""
     kept: list[dict[str, Any]] = []
     for hit in hits:
         similarity = 1.0 - float(hit.get("distance", 1.0))
-        lexical = _overlap(hit.get("document", ""), terms)
-        if terms and lexical == 0 and similarity < 0.34:
+        # Keyword hits carry a synthetic distance for ranking; only the embedding distance gates relevance.
+        semantic = 1.0 - float(hit.get("vector_distance", hit.get("distance", 1.0)))
+        lexical = _overlap(f"{hit.get('meeting_title', '')}\n{hit.get('document', '')}", terms)
+        if terms and semantic < 0.34 and lexical / len(terms) < MIN_TERM_COVERAGE:
             continue
-        if not terms and similarity < 0.2:
+        if not terms and semantic < 0.2:
             continue
         scored = dict(hit)
         scored["score"] = 0.75 * similarity + 0.25 * (lexical / max(len(terms), 1))
@@ -268,7 +272,7 @@ def filter_records(
             if snippet and snippet in document.lower() and _overlap(document, terms):
                 context = 1
                 break
-        if own or context:
+        if own / len(terms) >= MIN_TERM_COVERAGE or context:
             scored.append((own * 2 + context, int(record.get("seconds", 0)), record))
     scored.sort(key=lambda item: (-item[0], item[1]))
     return [record for _, _, record in scored]
@@ -315,8 +319,8 @@ def _overlap(text: str, terms: list[str]) -> int:
 
 
 def _stem(term: str) -> str:
-    for suffix in ("ing", "ed", "es"):
-        if len(term) > len(suffix) + 3 and term.endswith(suffix):
+    for suffix in ("ing", "ed", "es", "s"):
+        if len(term) > len(suffix) + 3 and term.endswith(suffix) and not term.endswith("ss"):
             return term[: -len(suffix)]
     return term
 
